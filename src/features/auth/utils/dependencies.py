@@ -1,4 +1,4 @@
-# src/features/auth/utils/dependencies
+# src.features.auth.utils.dependencies
 import structlog
 from typing import Annotated
 from uuid import UUID
@@ -60,7 +60,9 @@ async def validate_token(
 
     try:
         payload = jwt.decode(
-            token, settings.secret_key, algorithms=[settings.algorithm]
+            token,
+            settings.secret_key.get_secret_value(),
+            algorithms=[settings.algorithm.get_secret_value()],
         )
         username: str | None = payload.get("sub")
         user_id_str: str | None = payload.get("uid")

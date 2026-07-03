@@ -34,29 +34,48 @@ from src.features.auth.utils.cookie import set_refresh_token_cookie
 
 
 def _set_oauth_state_cookie(response: JSONResponse | RedirectResponse, state: str):
+    """Sets the OAuth state token in a secure, HttpOnly cookie.
+
+    Attention: if uvicorn log level is set to 'debug', the cookie response is not
+    secure
+
+    Args:
+        response: The FastAPI response object to modify.
+        state: The state value to set in the cookie.
+    """
     response.set_cookie(
         key=settings.oauth_state_cookie_name,
         value=state,
         max_age=settings.oauth_state_expire_minutes * 60,
         httponly=True,
         samesite="lax",
-        secure=settings.environment != "DEV",
+        secure=settings.uvicorn_log_level != "debug",
     )
 
 
 def _clear_oauth_state_cookie(response: JSONResponse | RedirectResponse):
+    """Clears the OAuth state cookie from the response.
+
+    Attention: if uvicorn log level is set to 'debug', the cookie response is not
+    secure
+
+    Args:
+        response: The FastAPI response object to modify.
+    """
     response.delete_cookie(
         key=settings.oauth_state_cookie_name,
         httponly=True,
         samesite="lax",
-        secure=settings.environment != "DEV",
+        secure=settings.uvicorn_log_level != "debug",
     )
 
 
 @oauth_router.get("/google/login", name="oauth:google_login")
 async def oauth_google_login(request: Request):
-    """
-    Initiates the Google OAuth2 login flow by redirecting the user to Google's authentication page.
+    """Initiates the Google OAuth2 login flow.
+
+    Redirects the user to Google's authentication page with the necessary
+    parameters, including a unique state token for CSRF protection.
     """
     error_redirect_url_base = str(settings.frontend_error_redirect_uri)
 

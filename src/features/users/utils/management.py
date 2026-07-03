@@ -1,4 +1,4 @@
-# src/features/users/utils/management.py
+# src.features.users.utils.management
 import structlog
 
 from sqlalchemy.ext.asyncio.session import AsyncSession
@@ -105,7 +105,7 @@ async def create_superuser():
             session=session,
             user_service=user_service,
             username=settings.admin_username,
-            password=settings.admin_password,
+            password=settings.admin_password.get_secret_value(),
             email=settings.admin_email,
             target_roles=superuser_roles,
             is_super_user=True,
