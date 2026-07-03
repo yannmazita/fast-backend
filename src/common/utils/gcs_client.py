@@ -1,12 +1,10 @@
-# src/common/utils/gcs_client
+# src.common.utils.gcs_client
 from asyncio import to_thread
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from google.api_core.retry import Retry
 import structlog
-from google.auth import default as google_auth_default
-from google.auth.impersonated_credentials import Credentials as ImpersonatedCredentials
+from google.api_core.retry import Retry
 from google.cloud.storage import Bucket, Client
 from pydantic import HttpUrl
 
@@ -17,60 +15,77 @@ logger = structlog.get_logger(__name__)
 
 
 class GCSClient:
-    """A client for interacting with Google Cloud Storage (GCS).
+    """Client for interacting with Google Cloud Storage (GCS).
 
-    This class provides methods for generating signed URLs and managing
-    objects in a GCS bucket. It can be configured to use impersonated
-    credentials for enhanced security.
+    This class provides a lazily initialized Storage client and exposes
+    convenience methods for:
 
-    Attributes:
-        client: The authenticated `google.cloud.storage.Client` instance.
-        bucket_name: The name of the GCS bucket to interact with.
-        bucket: The `google.cloud.storage.Bucket` object.
+    - Generating V4 signed upload URLs.
+    - Deleting uploaded objects.
+    - Validating uploaded image URLs.
+    - Validating uploaded image metadata.
+
+    Authentication relies on Application Default Credentials (ADC). When
+    running on Cloud Run, credentials are automatically provided by the
+    attached service account. During local development, credentials can be
+    supplied using `gcloud auth application-default login` or the
+    `GOOGLE_APPLICATION_CREDENTIALS` environment variable.
     """
 
-    def __init__(self):
-        """Initializes the GCSClient.
+    def __init__(self) -> None:
+        """Initialize the GCS client wrapper."""
+        self._client: Client | None = None
+        self._bucket: Bucket | None = None
+        self.bucket_name = settings.uploads_gcs_bucket_name
 
-        Sets up the GCS client, using impersonated service account
-        credentials if `gcs_signer_service_account_email` is set in the
-        application settings.
-        """
-        # Use impersonated credentials if a signer email is provided
-        credentials = None
-        if settings.gcs_signer_service_account_email:
-            logger.info(
-                f"Using impersonated credentials for GCS signing via SA: {settings.gcs_signer_service_account_email}"
-            )
-            # Get the default credentials from the environment (ie the Cloud Run SA token)
-            source_credentials, _ = google_auth_default()
-            # Create impersonated credentials targeting the signer SA
-            credentials = ImpersonatedCredentials(
-                source_credentials=source_credentials,
-                target_principal=settings.gcs_signer_service_account_email,
-                target_scopes=["https://www.googleapis.com/auth/devstorage.read_write"],
-            )
-        else:
-            logger.warning(
-                "gcs_signer_service_account_email not set. Using default credentials. URL signing may fail."
-            )
+    def _get_client(self) -> Client:
+        """Return the lazily initialized GCS client.
 
-        # Initialize the client with the impersonated credentials if they exist,
-        # otherwise it will use the default behavior.
-        self.client: Client = Client(credentials=credentials)
-        self.bucket_name: str = settings.uploads_gcs_bucket_name
-        self.bucket: Bucket = self.client.bucket(self.bucket_name)
-        logger.info(f"GCS client initialized for bucket '{self.bucket_name}'.")
-
-    def generate_upload_presigned_url(self, blob_name: str, content_type: str) -> str:
-        """Generates a V4 presigned URL for uploading a file via PUT.
-
-        Args:
-            blob_name: The full path for the object in the GCS bucket.
-            content_type: The MIME type of the file to be uploaded.
+        The client uses Application Default Credentials (ADC), allowing the
+        same code to run locally and on Cloud Run without modification.
 
         Returns:
-            The V4 presigned URL.
+            An authenticated Google Cloud Storage client.
+        """
+        if self._client is None:
+            self._client = Client()
+            self._bucket = self._client.bucket(self.bucket_name)
+
+            logger.info(
+                "Initialized GCS client",
+                bucket=self.bucket_name,
+            )
+
+        return self._client
+
+    @property
+    def client(self) -> Client:
+        """Return the authenticated GCS client."""
+        return self._get_client()
+
+    @property
+    def bucket(self) -> Bucket:
+        """Return the configured GCS bucket."""
+        self._get_client()
+        assert self._bucket is not None
+        return self._bucket
+
+    def generate_upload_presigned_url(
+        self,
+        blob_name: str,
+        content_type: str,
+    ) -> str:
+        """Generate a V4 signed URL for uploading an object.
+
+        The generated URL allows clients to upload a single object directly
+        to Google Cloud Storage using an HTTP PUT request.
+
+        Args:
+            blob_name: Destination object path inside the bucket.
+            content_type: MIME type expected for the uploaded object.
+
+        Returns:
+            A signed upload URL.
         """
         blob = self.bucket.blob(blob_name)
 
@@ -80,41 +95,46 @@ class GCSClient:
             method="PUT",
             content_type=content_type,
         )
-        logger.debug(f"Generated V4 presigned PUT URL for blob: {blob_name}")
+
+        logger.debug(
+            "Generated upload signed URL",
+            blob=blob_name,
+        )
+
         return url
 
-    def delete_blob(self, blob_name: str):
-        """Deletes a blob from the GCS bucket.
+    def delete_blob(self, blob_name: str) -> None:
+        """Delete an object from the configured bucket.
 
         Args:
-            blob_name: The full path of the object to delete.
+            blob_name: Path of the object to delete.
         """
-        blob = self.bucket.blob(blob_name)
-        blob.delete()
-        logger.info(f"Successfully deleted blob '{blob_name}' from GCS.")
+        self.bucket.blob(blob_name).delete()
+
+        logger.info(
+            "Deleted blob",
+            blob=blob_name,
+        )
 
     def validate_and_extract_blob_name(self, image_url: HttpUrl) -> str:
-        """
-        Validates that an image URL points to this GCS bucket and extracts
-        the corresponding blob name.
+        """Validate an uploaded image URL and extract its blob name.
+
+        Ensures that the provided URL belongs to the configured upload bucket
+        (or custom asset domain) before extracting the object path.
 
         Args:
-            image_url: The public GCS asset URL to validate.
+            image_url: Public URL of an uploaded image.
 
         Returns:
-            The GCS blob path extracted from the URL.
+            The corresponding GCS blob name.
 
         Raises:
-            BadRequestError: If the URL does not belong to the configured
-                GCS asset bucket.
+            BadRequestError:
+                If the URL does not belong to the configured asset domain or
+                does not reference a valid object.
         """
-        expected = urlparse(settings.gcs_asset_url)
+        expected = urlparse(str(settings.gcs_asset_base_url))
         actual = urlparse(str(image_url))
-
-        blob_name = actual.path.removeprefix(f"{expected.path}/")
-
-        if not blob_name:
-            raise BadRequestError("Invalid image URL.")
 
         if (
             actual.scheme != expected.scheme
@@ -122,42 +142,54 @@ class GCSClient:
             or not actual.path.startswith(f"{expected.path}/")
         ):
             raise BadRequestError(
-                "Invalid image_url. Must be from the official upload bucket."
+                "Invalid image URL. Must belong to the configured upload bucket."
             )
 
-        return actual.path.removeprefix(f"{expected.path}/")
+        blob_name = actual.path.removeprefix(f"{expected.path}/")
 
-    async def validate_uploaded_image(
-        self,
-        image_url: HttpUrl,
-    ) -> str:
-        """
-        Validate an uploaded image URL and return its GCS blob name.
+        if not blob_name:
+            raise BadRequestError("Invalid image URL.")
 
-        Ensures the URL belongs to the configured GCS asset bucket,
-        the object exists, and the uploaded file satisfies image constraints.
+        return blob_name
+
+    async def validate_uploaded_image(self, image_url: HttpUrl) -> str:
+        """Validate an uploaded image stored in Google Cloud Storage.
+
+        Validation includes:
+
+        - The URL belongs to the configured asset domain.
+        - The object exists.
+        - The object is an image.
+        - The object does not exceed the configured maximum size.
 
         Args:
             image_url: Public URL of the uploaded image.
 
         Returns:
-            The GCS blob name.
+            The validated GCS blob name.
 
         Raises:
             BadRequestError:
-                If the URL is invalid, the object does not exist,
-                or the uploaded file does not meet validation rules.
+                If validation fails.
         """
         blob_name = self.validate_and_extract_blob_name(image_url)
 
         blob = self.bucket.blob(blob_name)
 
-        exists = await to_thread(lambda: blob.exists(retry=Retry(deadline=5)))
+        exists = await to_thread(
+            lambda: blob.exists(
+                retry=Retry(deadline=5),
+            )
+        )
 
         if not exists:
             raise BadRequestError("Image file not found.")
 
-        await to_thread(lambda: blob.reload(retry=Retry(deadline=5)))
+        await to_thread(
+            lambda: blob.reload(
+                retry=Retry(deadline=5),
+            )
+        )
 
         if not blob.content_type or not blob.content_type.startswith("image/"):
             raise BadRequestError("Uploaded file is not an image.")
@@ -165,4 +197,12 @@ class GCSClient:
         if blob.size and blob.size > settings.max_image_size:
             raise BadRequestError("Image exceeds maximum size.")
 
+        logger.debug(
+            "Validated uploaded image",
+            blob=blob_name,
+        )
+
         return blob_name
+
+
+gcs_client = GCSClient()
