@@ -73,7 +73,9 @@ class AuthService:
         to_encode["exp"] = int(expire.timestamp())
 
         encoded_jwt = jwt.encode(
-            to_encode, settings.secret_key, algorithm=settings.algorithm
+            to_encode,
+            settings.secret_key.get_secret_value(),
+            algorithm=settings.algorithm.get_secret_value(),
         )
         return encoded_jwt
 
@@ -100,7 +102,9 @@ class AuthService:
         """Validates a JWT and returns its payload."""
         try:
             payload = jwt.decode(
-                token, settings.secret_key, algorithms=[settings.algorithm]
+                token,
+                settings.secret_key.get_secret_value(),
+                algorithms=[settings.algorithm.get_secret_value()],
             )
 
             if payload.get("purpose") != purpose:
@@ -604,7 +608,9 @@ class AuthService:
         to_encode["exp"] = int(expire.timestamp())
 
         encoded_jwt = jwt.encode(
-            to_encode, settings.secret_key, algorithm=settings.algorithm
+            to_encode,
+            settings.secret_key.get_secret_value(),
+            algorithm=settings.algorithm.get_secret_value(),
         )
         return encoded_jwt, expire
 

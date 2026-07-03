@@ -1,4 +1,4 @@
-# src/features/auth/oauth_clients/google_client.py
+# src.features.auth.oauth_clients.google_client
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 from authlib.oauth2.rfc6749.errors import OAuth2Error
 import structlog
@@ -35,7 +35,7 @@ async def get_google_oauth_client() -> AsyncOAuth2Client:
 
                 client = AsyncOAuth2Client(
                     client_id=settings.google_client_id,
-                    client_secret=settings.google_client_secret,
+                    client_secret=settings.google_client_secret.get_secret_value(),
                     scope=" ".join(GOOGLE_SCOPES),
                     redirect_uri=settings.google_redirect_uri,
                 )
@@ -65,10 +65,13 @@ async def exchange_google_code_for_token_and_userinfo(
     code: str,
     redirect_uri_param: str,
 ) -> dict:
+    # This method is only called when google OAuth credentials are valid
+    assert settings.google_client_secret is not None
+
     # Create a new client instance for this request to avoid state issues
     client = AsyncOAuth2Client(
         client_id=settings.google_client_id,
-        client_secret=settings.google_client_secret,
+        client_secret=settings.google_client_secret.get_secret_value(),
         redirect_uri=redirect_uri_param,
     )
 

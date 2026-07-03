@@ -105,11 +105,6 @@ async def lifespan(app: FastAPI):
         logger.info("Attempting to create/verify superuser...")
         await create_superuser()
         logger.info("Superuser creation/verification step completed.")
-
-        if settings.environment == "DEV":
-            pass
-        else:
-            logger.info("Skipping DEV environment init (PROD environment).")
     except Exception as e:
         logger.exception("Critical error during application startup.", exc_info=True)
     yield
@@ -150,7 +145,7 @@ def start_server():
         host=settings.uvicorn_host,
         port=int(settings.port),
         log_config=None,
-        reload=settings.environment == "DEV",
+        reload=settings.uvicorn_log_level == "debug",
     )
 
 
