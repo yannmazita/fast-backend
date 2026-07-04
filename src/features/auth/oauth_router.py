@@ -46,7 +46,7 @@ def _set_oauth_state_cookie(response: JSONResponse | RedirectResponse, state: st
         max_age=settings.oauth_state_expire_minutes * 60,
         httponly=True,
         samesite="lax",
-        secure=settings.oauth_token_cookie_secure,
+        secure=settings.oauth_state_cookie_secure,
     )
 
 
@@ -60,7 +60,7 @@ def _clear_oauth_state_cookie(response: JSONResponse | RedirectResponse):
         key=settings.oauth_state_cookie_name,
         httponly=True,
         samesite="lax",
-        secure=settings.oauth_token_cookie_secure,
+        secure=settings.oauth_state_cookie_secure,
     )
 
 
