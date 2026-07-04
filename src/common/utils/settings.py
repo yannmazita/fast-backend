@@ -20,27 +20,27 @@ OptionalStrippedStr = Annotated[str | None, BeforeValidator(strip_whitespace)]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env")
 
+    environment: Literal["development", "staging", "production"]
+
     # Logs
     uvicorn_log_level: Literal["info", "debug", "warning"] = "debug"
     fastapi_log_level: Literal["info", "debug", "warning"] = "info"
 
     # Frontend
-    frontend_base_url: HttpUrl = HttpUrl("http://localhost:5173")
+    frontend_base_url: HttpUrl
     frontend_oauth_success_path: str = "/auth/callback"
     frontend_oauth_error_path: str = "/auth/error"
     frontend_oauth_complete_registration_path: str = "/auth/complete-registration"
 
     # GCS
-    uploads_gcs_bucket_name: str = "fastbackend-dev-uploads"
-    gcs_base_url: HttpUrl = HttpUrl("https://storage.googleapis.com")
+    uploads_gcs_bucket_name: str
+    gcs_base_url: HttpUrl
     upload_url_expiration_minutes: int = 15
     max_image_size: int = 10 * 1024 * 1024
 
     # API
-    api_base_url: HttpUrl = HttpUrl("http://localhost:8080")
-    origins: list[str] = [
-        "http://localhost:5173"
-    ]  # ex: ORIGINS='["http://localhost:5173", "https://supercoolapp.com"]'
+    api_base_url: HttpUrl
+    origins: list[str]
     uvicorn_host: str = "0.0.0.0"
     port: int = 8080
 
@@ -84,18 +84,17 @@ class Settings(BaseSettings):
     refresh_token_expire_minutes: int = 43200  # 30 days
 
     # Refresh Token Cookie
-    refresh_token_cookie_name: str = "fastbackend_refresh_token"
+    refresh_token_cookie_name: str
     refresh_token_cookie_path: str = "/auth"
     refresh_token_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
-    refresh_token_cookie_secure: bool = (
-        True  # Should be False in .env for local HTTP dev
-    )
+    refresh_token_cookie_secure: bool = True
     refresh_token_cookie_httponly: bool = True
 
     # OAuth State Cookie
-    oauth_state_cookie_name: str = "fastbackend_oauth_state"
+    oauth_state_cookie_name: str
     oauth_state_expire_minutes: int = 60
     oauth_pending_registration_token_expire_minutes: int = 15
+    oauth_state_cookie_secure: bool = True
 
     @property
     def gcs_asset_base_url(self):
