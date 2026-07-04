@@ -36,9 +36,6 @@ from src.features.auth.utils.cookie import set_refresh_token_cookie
 def _set_oauth_state_cookie(response: JSONResponse | RedirectResponse, state: str):
     """Sets the OAuth state token in a secure, HttpOnly cookie.
 
-    Attention: if uvicorn log level is set to 'debug', the cookie response is not
-    secure
-
     Args:
         response: The FastAPI response object to modify.
         state: The state value to set in the cookie.
@@ -49,15 +46,12 @@ def _set_oauth_state_cookie(response: JSONResponse | RedirectResponse, state: st
         max_age=settings.oauth_state_expire_minutes * 60,
         httponly=True,
         samesite="lax",
-        secure=settings.uvicorn_log_level != "debug",
+        secure=settings.oauth_state_cookie_secure,
     )
 
 
 def _clear_oauth_state_cookie(response: JSONResponse | RedirectResponse):
     """Clears the OAuth state cookie from the response.
-
-    Attention: if uvicorn log level is set to 'debug', the cookie response is not
-    secure
 
     Args:
         response: The FastAPI response object to modify.
@@ -66,7 +60,7 @@ def _clear_oauth_state_cookie(response: JSONResponse | RedirectResponse):
         key=settings.oauth_state_cookie_name,
         httponly=True,
         samesite="lax",
-        secure=settings.uvicorn_log_level != "debug",
+        secure=settings.oauth_state_cookie_secure,
     )
 
 
