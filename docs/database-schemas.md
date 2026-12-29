@@ -34,7 +34,7 @@ Stores registered users, guests, and administrative roles.
 | `hashed_password` | `VARCHAR(255)` | `NULLABLE` | Argon2 hashed password string. |
 | `roles` | `VARCHAR(255)` | Default: `""` | Space-separated roles (e.g., `"REGULAR MODERATOR"`). |
 | `is_guest` | `BOOLEAN` | `INDEX`, Default: `FALSE` | Signifies temporary guest account. |
-| `ip_address` | `VARCHAR(255)` | `INDEX`, `NULLABLE` | Last captured IP address. |
+| `ip_address` | `VARCHAR(255)` | `INDEX`, `NULLABLE` | Network a guest account was created from. |
 | `is_active` | `BOOLEAN` | `INDEX`, Default: `TRUE` | User status flag. |
 | `disabled_at` | `TIMESTAMP WITH TZ`| `NULLABLE` | Timestamp when the account was deactivated. |
 | `created_at` | `TIMESTAMP WITH TZ`| Default: `timezone.utc` | Time of creation. |
@@ -52,10 +52,10 @@ Tracks active and historical bans issued against users.
 | `reason` | `TEXT` | `NULLABLE` | Explanation details for the ban. |
 | `banned_at` | `TIMESTAMP WITH TZ`| Default: `timezone.utc` | Timestamp of ban issuance. |
 | `expires_at` | `TIMESTAMP WITH TZ`| `NULLABLE` | Expiry time (`NULL` signifies permanent ban). |
-| `banned_by_id` | `UUID` | `FOREIGN KEY` -> `users.id` (Nullable) | Admin user who issued the ban. |
+| `banned_by_id` | `UUID` | `FOREIGN KEY` -> `users.id` (Nullable) | Admin user who issued the ban. On delete: `SET NULL`. |
 | `is_currently_active`| `BOOLEAN` | `INDEX`, Default: `TRUE` | Active flag for rapid query lookup. |
 | `deactivated_at` | `TIMESTAMP WITH TZ`| `NULLABLE` | Timestamp when the ban was lifted. |
-| `deactivated_by_id` | `UUID` | `FOREIGN KEY` -> `users.id` (Nullable) | Admin user who lifted the ban. |
+| `deactivated_by_id` | `UUID` | `FOREIGN KEY` -> `users.id` (Nullable) | Admin user who lifted the ban. On delete: `SET NULL`. |
 
 ---
 
@@ -104,7 +104,7 @@ The relationship definitions are established at the ORM layer to enable seamless
   │              │    1(banned) : N (cascade)     ┌─────────────────┐
   │              ├───────────────────────────────>│       Ban       │
   │              │                                │                 │
-  │              │    1(admin)  : N (restrict)    │                 │
+  │              │    1(admin)  : N (set null)    │                 │
   │              ├───────────────────────────────>│ (banned_by_id)  │
   └──────────────┘                                └─────────────────┘
 ```
@@ -112,7 +112,7 @@ The relationship definitions are established at the ORM layer to enable seamless
 *   **User -> OAuthAccounts:** `cascade="all, delete-orphan"`, loaded dynamically via `selectin` strategy to optimize nested provider queries.
 *   **User -> RefreshTokens:** `cascade="all, delete-orphan"`.
 *   **User -> Bans (Received):** `cascade="all, delete-orphan"`.
-*   **User -> Bans (Issued):** Protected (no cascade). Admin deletions are restricted or set null to preserve audit history integrity.
+*   **User -> Bans (Issued):** The ban stays and loses its link when the admin is deleted (`SET NULL`).
 
 ---
 
@@ -124,6 +124,11 @@ Database structure evolution is managed asynchronously using **Alembic**.
 Because the system is fully async, Alembic is configured to run schema inspections asynchronously using SQLALchemy's `create_async_engine` wrapper.
 *   **Target Metadata:** Points to `Base.metadata` to automatically detect column additions, alterations, and constraints.
 *   **Engine Connection:** Bypasses blocking sync drivers, wrapping runner callbacks inside standard event loops (`run_sync`).
+
+### Connection and Roles
+Alembic reads `src/common/utils/migration_settings.py`, not the application settings. `POSTGRES_CONNECTION_MODE` selects TCP with a password, or the Cloud SQL connector with IAM authentication. With `POSTGRES_RUNTIME_USER`, a migration gives that role access to the tables.
+
+The server does not apply migrations when it starts. `scripts/migrate.sh` does, once per release.
 
 ### Common Migration Commands
 

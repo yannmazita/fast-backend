@@ -30,7 +30,7 @@ To explore specific domains of the system, navigate through the dedicated docume
 3.  **[API Specifications & Schemas](api-specifications.md)**
     *   *Core focus:* Complete endpoint dictionary, Pydantic Request/Response DTO models, HttpOnly cookie authorization, query parameters, and custom error codes.
 4.  **[Security, RBAC, and OAuth Flows](security-and-authorization.md)**
-    *   *Core focus:* Role-to-scope granularity mapping, JWT rotation with stateful database-tracked Refresh Tokens (JTIs), and the two-stage Apple/Google OAuth registration state machine.
+    *   *Core focus:* Role-to-scope granularity mapping, JWT rotation with stateful database-tracked Refresh Tokens (JTIs), and the two-stage Apple/Google OAuth registration state machine. Also origin authentication and guest accounts.
 
 ---
 
@@ -51,7 +51,10 @@ Make sure you have [uv](https://github.com/astral-sh/uv) (fast Python package ma
 3.  **Install Packages and Launch App:**
     ```bash
     uv sync
-    uv run src/main.py
+    uv run alembic upgrade head
+    uv run python -m src.main
     ```
+
+Known issues are in [backlog.md](backlog.md), and changes per version in the [changelog](../CHANGELOG.md).
 
 For detailed specifications, proceed to the respective documentation files listed in the **Documentation Map** above.
