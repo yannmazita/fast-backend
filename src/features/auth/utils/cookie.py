@@ -26,3 +26,16 @@ def clear_refresh_token_cookie(response: Response):
         samesite=settings.refresh_token_cookie_samesite,
         path=settings.refresh_token_cookie_path,
     )
+
+
+def set_guest_cookie(response: Response, guest_token: str):
+    """Attaches the token identifying the browser's guest account."""
+    response.set_cookie(
+        key=settings.guest_cookie_name,
+        value=guest_token,
+        httponly=settings.refresh_token_cookie_httponly,
+        secure=settings.refresh_token_cookie_secure,
+        samesite=settings.refresh_token_cookie_samesite,
+        path=settings.refresh_token_cookie_path,
+        max_age=settings.guest_cookie_expire_days * 24 * 60 * 60,
+    )

@@ -1,8 +1,6 @@
 # src.features.auth.oauth_clients.google_client
 from authlib.integrations.httpx_client import AsyncOAuth2Client
-from authlib.oauth2.rfc6749.errors import OAuth2Error
 import structlog
-import httpx
 import asyncio
 
 from src.common.utils.settings import settings

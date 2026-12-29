@@ -37,9 +37,16 @@ class UserRepository(DatabaseRepository):
 
         return await super().create(session, create_data)
 
-    async def get_guest_by_ip(self, session: AsyncSession, ip_address: str) -> User:
-        """Retrieves a guest user by their IP address."""
-        return await self.get_by_attribute(session, ip_address, "ip_address")
+    async def count_guests(
+        self, session: AsyncSession, network: str, since: datetime
+    ) -> int:
+        """Counts the guest accounts a network created since a point in time."""
+        stmt = select(func.count(User.id)).where(
+            User.is_guest,
+            User.ip_address == network,
+            User.created_at > since,
+        )
+        return (await session.execute(stmt)).scalar_one()
 
 
 class BanRepository(DatabaseRepository):

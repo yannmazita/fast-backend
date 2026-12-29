@@ -27,6 +27,7 @@ class User(Base, UuidMixin):
         String(255), default=""
     )  # whitespace separated user roles ie: "PLAYER MODERATOR"
     is_guest: Mapped[bool] = mapped_column(default=False, index=True)
+    # Network a guest account was created from (see get_client_network).
     ip_address: Mapped[str | None] = mapped_column(
         String(255), nullable=True, index=True
     )
@@ -83,7 +84,7 @@ class Ban(Base, UuidMixin):
     )  # Null for permanent ban
 
     banned_by_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("users.id"), nullable=True
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )  # Admin who issued the ban
 
     is_currently_active: Mapped[bool] = mapped_column(
@@ -93,7 +94,7 @@ class Ban(Base, UuidMixin):
         DateTime(timezone=True), nullable=True
     )  # When the ban was manually made inactive
     deactivated_by_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("users.id"), nullable=True
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )  # Admin who deactivated the ban
 
     # Relationships

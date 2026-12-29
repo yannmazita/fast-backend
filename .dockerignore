@@ -1,0 +1,16 @@
+# Secrets and local state must not end up in an image. A local .venv would
+# also replace the one that the build creates.
+.env
+.env.*
+.venv
+.git
+.github
+.claude
+.opencode
+**/__pycache__
+**/.DS_Store
+.pytest_cache
+.ruff_cache
+docs
+postgres
+tests

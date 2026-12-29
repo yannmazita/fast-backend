@@ -40,6 +40,11 @@ class RefreshTokenData(CoreBaseSchema):
     purpose: str = "refresh"
 
 
+class GuestTokenData(CoreBaseSchema):
+    uid: UUID
+    purpose: str = "guest"
+
+
 class OAuthAccountBase(CoreBaseSchema):
     oauth_name: str
     provider_user_id: str

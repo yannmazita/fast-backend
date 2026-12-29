@@ -2,7 +2,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Security, HTTPException, status, Query
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    Security,
+    status,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.common.database import get_session
@@ -13,6 +21,7 @@ from src.core.exceptions import (
     ResourceNotFound,
 )
 from src.features.auth.schemas import TokenData
+from src.features.auth.utils.cookie import clear_refresh_token_cookie
 from src.features.auth.utils.dependencies import (
     validate_token,
 )
@@ -26,6 +35,7 @@ from src.features.users.schemas import (
     BanRead,
 )
 
+from src.features.users.services.own_data import OwnDataService
 from src.features.users.services.users import UserService
 from src.features.users.utils.dependencies import (
     get_own_user,
@@ -101,9 +111,16 @@ async def update_own_profile(
     user_service: Annotated[UserService, Depends()],
 ):
     """
-    Updates the profile information (username, email...) for the currently authenticated user.
-    Password updates disabled to avoid converting oauth accounts to internal accounts.
+    Updates the username and email of the currently authenticated user.
+
+    Roles and administrative active status cannot be changed through this
+    endpoint. Password updates are disabled to avoid converting OAuth accounts
+    to internal accounts.
     """
+    if user_update_data.model_fields_set - {"username", "email"}:
+        raise PermissionDenied(
+            detail="Only username and email may be changed through this endpoint."
+        )
     return await _update_user(session, user_service, current_user, user_update_data)
 
 
@@ -125,19 +142,21 @@ async def disable_own_account(
 
 @router.delete("/me", response_model=UserRead)
 async def delete_own_user_endpoint(
+    response: Response,
     current_user: Annotated[
         User, Security(get_own_user, scopes=["::PROFILE::DELETE_SELF::"])
     ],
     session: Annotated[AsyncSession, Depends(get_session)],
-    user_repository: Annotated[UserRepository, Depends()],
+    own_data_service: Annotated[OwnDataService, Depends()],
 ):
     """
-    Allows the currently authenticated user to permanently delete their account.
-    This action is irreversible.
+    Permanently delete your own account. This action is irreversible. Blocked
+    accounts and administrators get a 403.
     """
     # First, prepare the response data while the user object still exists.
     user_to_return = UserRead.model_validate(current_user)
-    await user_repository.delete(session, current_user.id)
+    await own_data_service.delete_account(session, user_to_return.id)
+    clear_refresh_token_cookie(response)
     return user_to_return
 
 
@@ -147,14 +166,13 @@ async def export_own_user_data_endpoint(
         User, Security(get_own_user, scopes=["::USER_DATA::EXPORT_SELF::"])
     ],
     session: Annotated[AsyncSession, Depends(get_session)],
-    user_service: Annotated[UserService, Depends()],
+    own_data_service: Annotated[OwnDataService, Depends()],
 ):
     """
-    Exports all personal data for the currently authenticated user.
-    This includes profile information, linked OAuth accounts, and ban history.
+    Export everything stored about you: profile, linked logins, sessions and
+    bans.
     """
-    user_export_data = await user_service.export_user_data(session, current_user)
-    return user_export_data
+    return await own_data_service.export(session, current_user)
 
 
 # --- Admin/Moderator User Management Endpoints ---

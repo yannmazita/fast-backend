@@ -11,10 +11,19 @@ See the more comprehensive [docs](https://github.com/yannmazita/fast-backend/tre
     - PostgreSQL with SQLAlchemy 2.0
     - Alembic database migrations
     - Asynchronous support from the database (asyncpg) to the endpoints
-- **Authentication and Authrorization** :
+- **Authentication and Authorization** :
     - JWT tokens (access and refresh) stored in HttpOnly cookies
     - Google OAuth 2.0 integration
     - Apple OAuth 2.0 integration (not tested due to Apple requirements)
+    - One guest account per browser, with a limit per network
+    - Origin authentication behind an edge proxy such as Cloudflare
+- **Privacy** :
+    - Data export and account deletion for users
+    - Cleanup command for inactive guests, disabled accounts and expired sessions
+    - Uploaded images are stored without hidden details such as their location
+- **Google Cloud** (optional) :
+    - Cloud SQL with IAM authentication
+    - Signed upload and download URLs for Cloud Storage
 - Straight-forward configuration in src.common.utils.settings and in non-commited .env file
 - Dockerized development database for easy setup.
 
@@ -61,8 +70,8 @@ docker compose exec postgres-dev bash
 List containers, remove database container, remove volume
 ```bash
 docker ps --all --format '{{.Names}}'
-docker rm apexguessr-backend-postgres-dev-1
-docker volume rm apexguessr-backend_pgdata-dev
+docker rm fast-backend-postgres-dev-1
+docker volume rm fast-backend_pgdata-dev
 ```
 
 Exec bash in container:
@@ -80,41 +89,90 @@ docker exec -it <container_id> bash
 Currently, only the database is dockerized.
 </details>
 
-2. Start FastAPI server:
--  Manually update the environement then activate it before executing a command
+2. Configure the environment:
+
+```bash
+cp .env.example .env
+```
+
+3. Install the packages and create the database tables. Repeat this after pulling
+   changes, because the server does not apply migrations when it starts:
+
 ```bash
 uv sync
-source .venv/bin/activate
+uv run alembic upgrade head
 ```
-then
+
+4. Start the server:
 
 ```bash
-python -m src.main
+uv run python -m src.main
 ```
 
-Auto-generated OpenAPI documentation `localhost:8000/docs#`.
+Do not start it with `fastapi run` or the `uvicorn` command: those trust
+`X-Forwarded-*` headers from anyone.
 
-## CI/CD
+Auto-generated OpenAPI documentation: `http://localhost:8080/docs`.
 
-
-- Create a GCP service account `backend-deployer-sa` with roles roles/artifactregistry.writer, roles/run.developer, roles/iam.serviceAccountUser, roles/storage.objectAdmin
-- Create a provider in a WIF pool (can use an existing one), don't forget to add a condition on repository name and main branch
-- Grant provider access to service account
-- Add role `Workload Identity User` to said access
-
-- Add secrets GCP_BACKEND_DEPLOYER_SA (email), GCP_PROJECT_ID, GCP_PROJECT_NUMBER, GCP_REGION, GCP_WIF_POOL_ID, GCP_WIF_PROVIDER_ID, TERRAFORM_STATE_BUCKET_NAME_SECRET
-
-## Alembic
-
-Revision generations have to be done manually.
-Run the initial migration locally:
+## Tests
 
 ```bash
-alembic revision --autogenerate -m "Initial migration"
+uv run pytest
+uv run ruff check src alembic tests
+uv run ruff format --check src alembic tests
 ```
-stage, commit, push
-then `alembic upgrade head` to have the changes made to your local postgres database
-when pushing (to main), the command is also ran on the prod database.
+
+The database tests start their own PostgreSQL and need `initdb`
+(`brew install postgresql@18`). Without it they are skipped, except in CI, where
+they fail.
+
+## Deployment
+
+The repository does not deploy anything by itself; `.github/workflows/ci.yml` only
+tests and lints. For each release:
+
+1. Build the image from the `Dockerfile`.
+2. Run `./scripts/migrate.sh` in that image, once.
+3. Start the image. It runs `./scripts/startup.sh`.
+
+If step 3 fails, the previous version keeps running on the migrated database, so
+migrations must be backward-compatible.
+
+`docker-compose.prod.yaml` does this on a single machine, with its settings in
+`.env.prod`:
+
+```bash
+docker compose -f docker-compose.prod.yaml up --build --detach
+```
+
+Staging and production need `ORIGIN_AUTH`. Every request must then carry it in the
+`x-origin-auth` header, which the proxy in front of the API adds. See
+[security-and-authorization.md](docs/security-and-authorization.md#-origin-authentication).
+
+### Google Cloud
+
+- **Cloud SQL:** with `POSTGRES_CONNECTION_MODE=cloud_sql_connector` the API and
+  Alembic use IAM authentication instead of a password. This needs
+  `CLOUD_SQL_INSTANCE_CONNECTION_NAME`.
+- **Separate roles:** if the migrations run as another database role than the API,
+  set `POSTGRES_RUNTIME_USER` to the API's role for the migrations. Set it before
+  the first migration: the privileges are granted by a migration that runs once.
+- **Uploads:** the bucket needs a lifecycle rule that deletes objects under `tmp/`,
+  and the API's service account needs the Service Account Token Creator role on
+  itself to sign URLs.
+
+## Account cleanup
+
+```bash
+uv run python -m src.manage cleanup-users --dry-run  # only count
+uv run python -m src.manage cleanup-users
+```
+
+Deletes guests without a login or session renewal for 30 days
+(`GUEST_ACCOUNT_CLEANUP_DAYS`), accounts their owner disabled more than 30 days ago
+(`DISABLED_ACCOUNT_CLEANUP_DAYS`) and expired sessions. Registered accounts are not
+deleted for inactivity, because the application cannot warn their owners. Nothing
+runs the command automatically: schedule it, for example daily.
 
 ## How to handle database changes
 
@@ -126,8 +184,16 @@ Don't forget to import new models in ./alembic/env.py dedicated section.
 | 2. Generate | Create the migration script. | Local Machine | Developer | alembic revision --autogenerate -m "Add column X" |
 | 3. Review | Inspect and approve the generated script. | Local Machine | Developer | (Code editor) |
 | 4. Commit | Commit both the model change and the new migration script. | Local Machine | Developer | git commit |
-| 5. Push | Push the commit to trigger the pipeline. | Local Machine | Developer | git push |
-| 6. Apply | The pipeline runs the committed migration script against the database. | CI/CD (Cloud Run) | Automated Process | alembic upgrade head |
+| 5. Push | Push the commit; CI runs the migrations on an empty and on an existing database. | Local Machine | Developer | git push |
+| 6. Apply | The migration is applied before the new version starts. | Deployment | Your pipeline | ./scripts/migrate.sh |
 
 A migration script is source code. The commit that changes a model must also contain the migration script generated for that change. They are a single, atomic unit of work.
 
+## Contributing
+
+Contributions are welcome! Known problems and open tasks are
+[GitHub issues](https://github.com/yannmazita/fast-backend/issues); some are marked
+`good first issue`. `AGENTS.md` describes the layout, the checks and the constraints.
+
+Please do not describe a security problem in a public issue. Contact the maintainer
+privately instead.

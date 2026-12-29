@@ -23,14 +23,15 @@ from src.features.auth.schemas import (
     OAuthFlowStatus,
     Token,
 )
+from src.features.auth.utils.cookie import set_refresh_token_cookie
+from src.features.auth.utils.oauth import (
+    get_error_redirect_response,
+    get_verified_email,
+)
 
 logger = structlog.getLogger(__name__)
 
 oauth_router = APIRouter(prefix="/oauth")
-
-
-from src.features.auth.utils.oauth import get_error_redirect_response
-from src.features.auth.utils.cookie import set_refresh_token_cookie
 
 
 def _set_oauth_state_cookie(response: JSONResponse | RedirectResponse, state: str):
@@ -85,7 +86,7 @@ async def oauth_google_login(request: Request):
             redirect_uri_param=str(settings.google_redirect_uri),
             state=state,
         )
-    except Exception as e:
+    except Exception:
         logger.exception("Failed to generate Google auth URL with Authlib.")
         error_message = quote_plus(
             "Could not initiate Google login. Please try again later."
@@ -153,7 +154,7 @@ async def oauth_google_callback(
         )
 
         provider_user_id = user_info["sub"]
-        provider_email = user_info.get("email")
+        provider_email = get_verified_email(user_info)
         provider_display_name = user_info.get("name")
 
         oauth_auth_result = await auth_service.authenticate_via_oauth(
@@ -214,7 +215,7 @@ async def oauth_google_callback(
         )
         _clear_oauth_state_cookie(redirect_response)
         return redirect_response
-    except Exception as e:
+    except Exception:
         logger.exception("Unexpected error in Google OAuth callback.")
         redirect_response = get_error_redirect_response(
             "An unexpected error occurred during Google login"
@@ -241,7 +242,7 @@ async def oauth_apple_login(request: Request):
             redirect_uri=str(settings.apple_redirect_uri),
             state=state,
         )
-    except Exception as e:
+    except Exception:
         logger.exception("Failed to generate Apple auth URL with Authlib.")
         error_message = quote_plus(
             "Could not initiate Apple login. Please try again later."
@@ -308,7 +309,7 @@ async def oauth_apple_callback(
         )
 
         provider_user_id = user_info_claims["sub"]
-        provider_email = user_info_claims.get("email")
+        provider_email = get_verified_email(user_info_claims)
         provider_display_name: str | None = None
         if user:  # Apple provides name in a separate 'user' form field on first auth
             try:
@@ -390,7 +391,7 @@ async def oauth_apple_callback(
         )
         _clear_oauth_state_cookie(redirect_response)
         return redirect_response
-    except Exception as e:
+    except Exception:
         logger.exception("Unexpected error in Apple OAuth callback.")
         redirect_response = get_error_redirect_response(
             "An unexpected error occurred during Apple login."

@@ -1,12 +1,11 @@
 # src/features/auth/services/authentication
-import structlog
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import uuid4
-from random import choice
 
-from fastapi import Depends
 import jwt
+import structlog
+from fastapi import Depends
 from jwt.exceptions import PyJWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,33 +17,40 @@ from src.core.exceptions import (
     InvalidCredentials,
     PermissionDenied,
     ResourceNotFound,
+    TooManyRequests,
     UserBannedError,
     UserDisabledError,
 )
 from src.features.auth.models import RefreshToken
 from src.features.auth.repository import OAuthAccountRepository, RefreshTokenRepository
 from src.features.auth.schemas import (
+    GuestTokenData,
     OAuthAccountCreate,
     OAuthAuthenticationResult,
     OAuthFlowStatus,
     OAuthPendingRegistrationData,
+    RefreshTokenData,
     TokenData,
     TokenFullDetail,
-    RefreshTokenData,
 )
 from src.features.auth.utils.password import verify_password
+from src.features.auth.utils.role_scope_mapping import (
+    ROLE_SCOPES_MAPPING,
+    get_scopes_for_role_strings,
+)
+from src.features.auth.utils.scopes import UserRoles, get_all_defined_scopes
 from src.features.users.models import User
 from src.features.users.repository import BanRepository, UserRepository
 from src.features.users.schemas import DEFAULT_USER_ROLE, UserCreate
 from src.features.users.services.users import UserService
 
-from src.features.auth.utils.role_scope_mapping import (
-    get_scopes_for_role_strings,
-    ROLE_SCOPES_MAPPING,
-)
-from src.features.auth.utils.scopes import get_all_defined_scopes, UserRoles
-
 logger = structlog.get_logger(__name__)
+
+_GUEST_LIMIT_WINDOW = timedelta(hours=24)
+
+# How long a refresh token still works after it was exchanged for a new one. A
+# browser that reloads the page before the answer arrives only has the old one.
+_EXCHANGED_TOKEN_LIFETIME = timedelta(seconds=30)
 
 
 class AuthService:
@@ -68,21 +74,21 @@ class AuthService:
         expire_delta: timedelta,
     ) -> str:
         """Creates a JWT."""
-        expire = datetime.now(timezone.utc) + expire_delta
+        expire = datetime.now(UTC) + expire_delta
         to_encode = token_data.copy()
         to_encode["exp"] = int(expire.timestamp())
 
         encoded_jwt = jwt.encode(
             to_encode,
             settings.secret_key.get_secret_value(),
-            algorithm=settings.algorithm.get_secret_value(),
+            algorithm=settings.algorithm,
         )
         return encoded_jwt
 
     async def _create_refresh_token(self, session: AsyncSession, user: User) -> str:
         """Creates a JWT refresh token and stores its metadata in the database."""
         expire_delta = timedelta(minutes=settings.refresh_token_expire_minutes)
-        expire = datetime.now(timezone.utc) + expire_delta
+        expire = datetime.now(UTC) + expire_delta
         jti = str(uuid4())
 
         # Persist the token metadata to the database
@@ -104,7 +110,7 @@ class AuthService:
             payload = jwt.decode(
                 token,
                 settings.secret_key.get_secret_value(),
-                algorithms=[settings.algorithm.get_secret_value()],
+                algorithms=[settings.algorithm],
             )
 
             if payload.get("purpose") != purpose:
@@ -112,7 +118,7 @@ class AuthService:
 
             # Convert exp from timestamp to datetime if it's a timestamp
             if isinstance(payload.get("exp"), (int, float)):
-                payload["exp"] = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+                payload["exp"] = datetime.fromtimestamp(payload["exp"], tz=UTC)
 
             return payload
         except PyJWTError as e:
@@ -141,7 +147,7 @@ class AuthService:
                 )
                 raise InvalidCredentials("Refresh token has been revoked.")
 
-            if db_token.expires_at < datetime.now(timezone.utc):
+            if db_token.expires_at < datetime.now(UTC):
                 logger.warning(
                     f"Attempt to use an expired refresh token: jti={db_token.jti}"
                 )
@@ -170,7 +176,7 @@ class AuthService:
         expire_delta = timedelta(
             minutes=settings.oauth_pending_registration_token_expire_minutes
         )
-        expire = datetime.now(timezone.utc) + expire_delta
+        expire = datetime.now(UTC) + expire_delta
 
         pending_data = OAuthPendingRegistrationData(
             provider_name=provider_name,
@@ -201,9 +207,13 @@ class AuthService:
             logger.warning(
                 f"Login attempt for disabled user: {user.username} (ID: {user.id})"
             )
-            raise UserDisabledError(
-                "This account has been disabled. It will be permanently deleted after a grace period."
-            )
+            message = "This account has been blocked."
+            if settings.support_email:
+                message += (
+                    " If you think this is a mistake, "
+                    f"write to {settings.support_email}."
+                )
+            raise UserDisabledError(message)
 
         if user.is_guest:
             logger.debug(
@@ -229,12 +239,15 @@ class AuthService:
     async def authenticate_user(
         self, session: AsyncSession, username: str, password: str
     ) -> User:
-        """Authenticates a user by username and password, checking active/disabled/banned status."""
+        """Authenticates a user by username and password, checking active/disabled/banned status.
+
+        The password comes first: the status check reveals why an account is
+        blocked and enables an account that its owner disabled.
+        """
         try:
             user: User = await self.user_repository.get_by_attribute(
                 session, username, "username"
             )
-            user = await self._validate_user_status_for_login(session, user)
 
             if not user.hashed_password:
                 logger.warning(
@@ -247,6 +260,7 @@ class AuthService:
             if not verify_password(password, user.hashed_password):
                 raise InvalidCredentials()
 
+            user = await self._validate_user_status_for_login(session, user)
             logger.debug(f"User {username} has been authenticated successfully.")
             return user
         except ResourceNotFound:
@@ -282,11 +296,14 @@ class AuthService:
 
         if provider_email:
             try:
-                user_to_link = await self.user_repository.get_by_attribute(
-                    session, provider_email, "email"
+                # Only an address that another provider verified for that user.
+                user_to_link = (
+                    await self.oauth_account_repository.get_user_by_provider_email(
+                        session, provider_email
+                    )
                 )
                 logger.debug(
-                    f"User found by email '{provider_email}' (ID: {user_to_link.id}). Linking OAuth account."
+                    f"User found by verified email (ID: {user_to_link.id}). Linking OAuth account."
                 )
                 # Link existing user to this new OAuth account
                 oauth_create_data = OAuthAccountCreate(
@@ -310,7 +327,7 @@ class AuthService:
                 return user_to_link
             except ResourceNotFound:
                 logger.debug(
-                    f"No existing user found with email '{provider_email}'. New user registration required."
+                    "No single user found for the verified email. New user registration required."
                 )
                 # Proceed to signal that username input is required
 
@@ -320,6 +337,13 @@ class AuthService:
             f"New user registration required for {provider_name} ID {provider_user_id}."
         )
         return None  # Signal that username is required
+
+    async def _is_email_taken(self, session: AsyncSession, email: str) -> bool:
+        try:
+            await self.user_repository.get_by_attribute(session, email, "email")
+        except ResourceNotFound:
+            return False
+        return True
 
     async def register_oauth_user(
         self,
@@ -332,10 +356,17 @@ class AuthService:
         """
         pending_data = self._validate_oauth_pending_registration_token(pending_token)
 
+        # Another user may have entered this address without owning it. The new
+        # user then starts without an address, instead of failing to register.
+        email = pending_data.provider_email
+        if email and await self._is_email_taken(session, email):
+            logger.warning("Verified email address belongs to another account")
+            email = None
+
         # Create the user
         user_create_data = UserCreate(
             username=username,
-            email=pending_data.provider_email,
+            email=email,
             roles=DEFAULT_USER_ROLE,
             is_guest=False,
         )
@@ -379,6 +410,17 @@ class AuthService:
         provider_email: str | None,
         provider_display_name: str | None = None,
     ) -> OAuthAuthenticationResult:
+        """Logs in the user of an OAuth account, or starts their registration.
+
+        Args:
+            session: The database session.
+            provider_name: "google" or "apple".
+            provider_user_id: The user's ID at the provider.
+            provider_email: The user's address, only if the provider verified it
+                (see `get_verified_email`). It can link the login to an existing
+                account.
+            provider_display_name: The user's name at the provider.
+        """
         logger.debug(
             f"Authenticating via OAuth: Provider='{provider_name}', ProviderUserID='{provider_user_id}', Email='{provider_email}'"
         )
@@ -439,56 +481,86 @@ class AuthService:
                 "Failed to link or find your account via OAuth."
             ) from e
 
+    def create_guest_token(self, guest: User) -> str:
+        """Creates the token that identifies a browser's guest account."""
+        return self._create_jwt(
+            GuestTokenData(uid=guest.id).model_dump(mode="json"),
+            timedelta(days=settings.guest_cookie_expire_days),
+        )
+
+    async def _get_guest_by_token(
+        self, session: AsyncSession, guest_token: str
+    ) -> User | None:
+        """Returns the guest account a token stands for, if it still exists."""
+        try:
+            token_data = GuestTokenData(**self._validate_jwt(guest_token, "guest"))
+            user = await self.user_repository.get_by_attribute(session, token_data.uid)
+        except InvalidCredentials, ResourceNotFound:
+            return None
+        return user if user.is_guest else None
+
+    async def _create_guest(self, session: AsyncSession, network: str | None) -> User:
+        """
+        Creates a guest account, unless its network has used up its limit.
+        Logins at the same moment can exceed the limit slightly.
+        """
+        if network:
+            guests = await self.user_repository.count_guests(
+                session, network, since=datetime.now(UTC) - _GUEST_LIMIT_WINDOW
+            )
+            if guests >= settings.max_guests_per_network:
+                logger.warning("Network guest account limit reached")
+                raise TooManyRequests(
+                    "Too many guest accounts were created from your network. "
+                    "Please try again later."
+                )
+
+        guest_user_data = UserCreate(
+            username=f"guest{uuid4().hex[:12]}",
+            roles=UserRoles.GUEST.value,
+            is_guest=True,
+            ip_address=network,
+        )
+        try:
+            guest_user = await self.user_repository.create(session, guest_user_data)
+        except DuplicateResource:
+            # Possible as we're not using full uuids
+            logger.error("Failed to create guest user due to username conflict")
+            raise AppException(
+                "Could not create guest user due to a conflict. Please try again."
+            )
+        logger.info(f"Guest user '{guest_user.username}' (ID: {guest_user.id}) created")
+        return guest_user
+
     async def login_as_guest(
-        self, session: AsyncSession, ip_address: str
+        self, session: AsyncSession, guest_token: str | None, network: str | None
     ) -> tuple[User, TokenFullDetail]:
         """
-        Finds an existing guest user by IP or creates a new one,
-        and returns the user ORM object and full token details.
+        Logs in the browser's guest account, or a new one if it has none.
+
+        Args:
+            session: The database session.
+            guest_token: Token from the browser's guest cookie, if it has one.
+            network: Network to count a new account against, or None if it is
+                not limited.
+
+        Returns:
+            The guest user and full token details.
+
+        Raises:
+            TooManyRequests: The network has created too many guest accounts.
+            UserDisabledError: The browser's guest account is disabled.
         """
-        try:
-            # Attempt to find an existing guest user by IP address
-            guest_user = await self.user_repository.get_guest_by_ip(session, ip_address)
-            logger.info(
-                f"Found existing guest user {guest_user.id} for IP {ip_address}"
-            )
-        except ResourceNotFound:
-            logger.info(
-                f"No existing guest user found for IP {ip_address}. Creating a new one."
-            )
-            # If no existing guest user, create a new one
-            guest_username_prefix = "guest"
-            guest_username_suffix = str(uuid4())[:8]
-            guest_username = f"{guest_username_prefix}{guest_username_suffix}"
-            logger.debug(f"Attempting to create guest user: {guest_username}")
+        guest_user = None
+        if guest_token:
+            guest_user = await self._get_guest_by_token(session, guest_token)
+        if guest_user is None:
+            guest_user = await self._create_guest(session, network)
 
-            guest_user_data = UserCreate(
-                username=guest_username,
-                roles=UserRoles.GUEST.value,
-                is_guest=True,
-                ip_address=ip_address,
-            )
-            try:
-                guest_user = await self.user_repository.create(session, guest_user_data)
-                logger.info(
-                    f"Guest user '{guest_user.username}' (ID: {guest_user.id}) created successfully for IP {ip_address}."
-                )
-            except DuplicateResource:
-                # Possible as we're not using full uuids
-                logger.error(
-                    f"Failed to create guest user due to username conflict: {guest_username}"
-                )
-                raise AppException(
-                    "Could not create guest user due to a conflict. Please try again."
-                )
-
-        # Validate the user status (is_active, etc.) and update activity timestamp
+        # Validate the user status (is_active, etc.)
         validated_guest_user = await self._validate_user_status_for_login(
             session, guest_user
         )
-        validated_guest_user.updated_at = datetime.now(timezone.utc)
-        session.add(validated_guest_user)
-        await session.flush()
 
         # Generate tokens for the new or existing guest user
         token_details = await self.get_access_token(
@@ -594,7 +666,7 @@ class AuthService:
         )
 
         expires_delta = timedelta(minutes=settings.access_token_expire_minutes)
-        expire = datetime.now(timezone.utc) + expires_delta
+        expire = datetime.now(UTC) + expires_delta
 
         token_payload = TokenData(
             sub=user_object.username,
@@ -605,12 +677,13 @@ class AuthService:
         )
 
         to_encode = token_payload.model_dump(mode="json")
+        to_encode["purpose"] = "access"
         to_encode["exp"] = int(expire.timestamp())
 
         encoded_jwt = jwt.encode(
             to_encode,
             settings.secret_key.get_secret_value(),
-            algorithm=settings.algorithm.get_secret_value(),
+            algorithm=settings.algorithm,
         )
         return encoded_jwt, expire
 
@@ -635,6 +708,9 @@ class AuthService:
             user_object=validated_user,
         )
 
+        # Logins and session renewals count as activity for the account cleanup.
+        # Saved together with the refresh token.
+        validated_user.updated_at = datetime.now(UTC)
         refresh_token_str = await self._create_refresh_token(session, validated_user)
 
         return TokenFullDetail(
@@ -648,8 +724,8 @@ class AuthService:
         self, session: AsyncSession, refresh_token_str: str
     ) -> TokenFullDetail:
         """
-        Takes a refresh token, validates it, revokes it, and issues a new
-        access/refresh token pair.
+        Takes a refresh token, validates it, and issues a new access/refresh
+        token pair. The old token expires shortly after its first use.
         """
         logger.debug("Attempting to refresh access token.")
 
@@ -658,10 +734,10 @@ class AuthService:
             session, refresh_token_str
         )
 
-        # 2. Revoke the old refresh token (Token Rotation)
-        await self.refresh_token_repository.revoke_token(session, old_db_token.jti)
-        logger.debug(
-            f"Revoked refresh token jti={old_db_token.jti} for user {user.username}"
+        # 2. Let the old refresh token expire (Token Rotation). Using it again
+        # does not extend it. Saved together with the new refresh token.
+        old_db_token.expires_at = min(
+            old_db_token.expires_at, datetime.now(UTC) + _EXCHANGED_TOKEN_LIFETIME
         )
 
         # 3. Issue a new access token and a new refresh token
@@ -696,7 +772,7 @@ class AuthService:
                 f"Logout attempted with an invalid refresh token: {e.detail}"
             )
             # Do not re-raise, as the goal is to ensure the user is logged out.
-        except Exception as e:
+        except Exception:
             logger.exception(
                 "Unexpected error during refresh token revocation for logout."
             )

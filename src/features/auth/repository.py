@@ -4,14 +4,14 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.exc import MultipleResultsFound, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.common.repository import DatabaseRepository
-from src.core.exceptions import AppException, ResourceNotFound
+from src.core.exceptions import ResourceNotFound
 from src.features.auth.models import OAuthAccount, RefreshToken
 from src.features.auth.schemas import OAuthAccountCreate
+from src.features.users.models import User
 
 logger = structlog.get_logger(__name__)
 
@@ -57,6 +57,36 @@ class OAuthAccountRepository(DatabaseRepository):
                 f"OAuthAccount for provider '{oauth_name}' not found."
             )
         return instance
+
+    async def get_user_by_provider_email(
+        self, session: AsyncSession, provider_email: str
+    ) -> User:
+        """Retrieves the user who has logged in with a verified email address.
+
+        ``User.email`` must not be used for this: users can enter any address
+        there, also somebody else's.
+
+        Args:
+            session: The database session.
+            provider_email: An address verified by an OAuth provider.
+
+        Returns:
+            The user with an OAuth account for this address.
+
+        Raises:
+            ResourceNotFound: If no user or more than one has such an account.
+        """
+        user_ids = select(self.model.user_id).where(
+            self.model.provider_email == provider_email
+        )
+        users = (
+            (await session.execute(select(User).where(User.id.in_(user_ids)).limit(2)))
+            .scalars()
+            .all()
+        )
+        if len(users) != 1:
+            raise ResourceNotFound("No single user for this verified email address.")
+        return users[0]
 
     async def create_oauth_account(
         self, session: AsyncSession, data: OAuthAccountCreate, user_id: UUID

@@ -122,6 +122,7 @@ class DatabaseRepository(Generic[Model, Schema]):
         value: UUID | str,
         column: str = "id",
         with_for_update: bool = False,
+        with_for_share: bool = False,
     ) -> Model:
         """Retrieves a model instance by a specific attribute.
 
@@ -130,6 +131,8 @@ class DatabaseRepository(Generic[Model, Schema]):
             value: The value of the attribute to filter by.
             column: The name of the model's column attribute to filter on.
             with_for_update: If True, locks the selected row for update.
+            with_for_share: If True, locks the selected row against updates
+                while allowing other shared locks.
 
         Returns:
             The found model instance.
@@ -140,8 +143,12 @@ class DatabaseRepository(Generic[Model, Schema]):
         """
         query = select(self.model).where(getattr(self.model, column) == value)
 
-        if with_for_update:
-            query = query.with_for_update()
+        if with_for_update or with_for_share:
+            # populate_existing: without it, an instance already loaded in this
+            # session keeps the values it had before the lock was acquired.
+            query = query.with_for_update(read=not with_for_update).execution_options(
+                populate_existing=True
+            )
 
         response = await session.execute(query)
         instance = response.scalar_one_or_none()

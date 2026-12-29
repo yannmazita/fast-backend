@@ -13,11 +13,15 @@ src/
 ├── main.py                     # Application entry point & router/middleware initialization
 ├── manage.py                   # Administrative and CLI management scripts
 ├── common/                     # Cross-cutting, shared system structures & utilities
+│   ├── cloud_sql.py            # Cloud SQL connections with IAM authentication
 │   ├── database.py             # Database engine and async session manager
 │   ├── logging.py              # Structlog handler setup
+│   ├── origin_auth.py          # Check that requests come through the edge proxy
 │   ├── repository.py           # Base Repository Pattern abstraction
 │   └── utils/
 │       ├── settings.py         # Pydantic Settings configuration parser
+│       ├── migration_settings.py # Settings for Alembic only
+│       ├── image_metadata.py   # Removes hidden details from images
 │       └── gcs_client.py       # Google Cloud Storage integration client
 ├── core/                       # Baseline abstracts, generic schemas, and custom exceptions
 │   ├── exceptions.py           # Standardized, domain-specific app exceptions
@@ -46,27 +50,12 @@ src/
 
 The application lifecycle is handled asynchronously in `src/main.py` using FastAPI's `lifespan` context manager. This ensures proper startup initialization and clean shutdown operations.
 
-```python
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # 1. Startup Logic
-    configure_logging(settings.fastapi_log_level.upper())
-    
-    # Initialize the global async database session manager
-    sessionmanager.__init__(
-        settings.async_postgres_base_url.unicode_string(),
-        {"echo": settings.postgres_echo},
-    )
-    
-    # Create/Verify default superuser credentials
-    await create_superuser()
-    yield
-    
-    # 2. Shutdown Logic
-    # Safely close connection pools to avoid active connection leakages
-    if sessionmanager._engine is not None:
-        await sessionmanager.close()
-```
+1.  Configure logging.
+2.  Create or verify the superuser. If this fails, the application does not start.
+3.  Serve requests.
+4.  Close the database connections, also after a failed start.
+
+Migrations are not part of the startup; see [Database Schemas & Migrations](database-schemas.md).
 
 ---
 
@@ -83,10 +72,10 @@ Environment variable validation is enforced at startup by `src/common/utils/sett
 
 ## 🪵 Structured Logging (Observability)
 
-All logs are handled asynchronously via **Structlog** (`src/common/logging.py`).
-*   **JSON Formatting:** In non-development/production environments, logs are emitted as single-line serialized JSON, making them easily searchable and parsable in centralized log aggregators (such as Google Cloud Logging or Elasticsearch).
-*   **Dev Mode:** In local development environments (`settings.environment == "DEV"`), console logs are formatted with colorized console renderings for high developer readability.
-*   **Standardized Context:** Every request-response sequence injects path variables, request methods, and runtime timings to maximize request-trace visibility.
+Logs are written with **Structlog** (`src/common/logging.py`).
+*   **JSON Formatting:** Each entry is one line of JSON, which log aggregators such as Google Cloud Logging can search.
+*   **Tracebacks:** Part of the entry, in the `exception` field, without local variables.
+*   **No credentials:** Unhandled errors are logged with method, path and user agent only, not with headers or the query string. Outside development, database errors do not contain query values.
 
 ---
 

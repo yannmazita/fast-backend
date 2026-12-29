@@ -2,6 +2,21 @@
 version: "3.8"
 
 services:
+  # Applies the migrations once, before the backend starts.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["./scripts/migrate.sh"]
+    restart: "no"
+    env_file:
+      - ./.env.prod
+    depends_on:
+      postgres-prod:
+        condition: service_healthy
+    networks:
+      - prod
+
   backend:
     build:
       context: .
@@ -14,6 +29,8 @@ services:
     depends_on:
       postgres-prod:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - prod
 

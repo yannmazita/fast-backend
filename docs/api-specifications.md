@@ -32,7 +32,7 @@ Registered on prefix `/` (with additional `/oauth` sub-routes). Supports credent
 ### 2. Token Refresh Rotation
 *   **Path:** `POST /refresh`
 *   **Request:** Binds active `refresh_token` cookie from the incoming request headers.
-*   **Response Schema (`Token`):** Returns rotated `access_token` and updates client cookies.
+*   **Response Schema (`Token`):** Returns rotated `access_token` and updates client cookies. The old refresh token keeps working for 30 seconds.
 
 ---
 
@@ -40,6 +40,15 @@ Registered on prefix `/` (with additional `/oauth` sub-routes). Supports credent
 *   **Path:** `POST /logout`
 *   **Status Code:** `204 No Content`
 *   **Behavior:** Locates active `refresh_token` JTI in the DB, marks it as **revoked**, and clears all authorization cookies from the client browser.
+
+---
+
+### 4. Guest Login
+*   **Path:** `POST /auth/guest-login`
+*   **Status Code:** `201 Created`
+*   **Response Schema (`Token`)**
+*   **Behavior:** Sets the refresh token cookie and a guest cookie, which gives the same browser the same guest account next time.
+*   **Errors:** `429` when the network has created too many guest accounts within 24 hours.
 
 ---
 
@@ -118,6 +127,7 @@ All endpoints below require a valid active JWT (extracted from Bearer headers or
     }
     ```
 *   **Response Schema (`UserRead`)**
+*   **Errors:** `403` if the request contains any field other than `username` and `email`.
 
 ---
 
@@ -132,7 +142,15 @@ All endpoints below require a valid active JWT (extracted from Bearer headers or
 ### 4. Delete Own Account
 *   **Path:** `DELETE /me`
 *   **Required Scope:** `::PROFILE::DELETE_SELF::`
-*   **Response Schema (`UserRead`):** Returns representation of deleted user account. Removes record from DB.
+*   **Response Schema (`UserRead`):** Returns representation of deleted user account. Removes the account with its logins, sessions and bans, and clears the refresh token cookie.
+*   **Errors:** `403` for blocked accounts, because deleting the account would delete the ban, and for administrators.
+
+---
+
+### 5. Export Own Data
+*   **Path:** `GET /me/data-export`
+*   **Required Scope:** `::USER_DATA::EXPORT_SELF::` (guests have it)
+*   **Response Schema (`UserDataExport`):** Profile, linked logins, sessions and bans. It does not name the moderators who handled a ban.
 
 ---
 
@@ -206,4 +224,5 @@ Uncaught server faults or custom domain exceptions trigger a standardized JSON r
 | `ResourceNotFound` | `404 Not Found` | `RESOURCE_NOT_FOUND` | DB query returned no records. |
 | `DuplicateResource` | `409 Conflict` | `DUPLICATE_RESOURCE` | Violates unique constraints (e.g. username). |
 | `BadRequestError` | `400 Bad Request` | `BAD_REQUEST` | Malformed inputs or mismatch validations. |
+| `TooManyRequests` | `429 Too Many Requests` | `TOO_MANY_REQUESTS` | A limit is used up; try again later. |
 | `SQLAlchemyError` | `500 Server Error`| *(None)* | Safely masked as database transactional error. |

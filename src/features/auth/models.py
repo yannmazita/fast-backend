@@ -26,7 +26,7 @@ class OAuthAccount(Base, UuidMixin):
     )  # ID from the OAuth provider
     provider_email: Mapped[str | None] = mapped_column(
         String(255), index=True, nullable=True
-    )  # Email from OAuth provider
+    )  # Verified by the provider. Logins are linked by it, so never store another one.
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
