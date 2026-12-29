@@ -17,7 +17,8 @@ from src.features.auth.utils.scopes import OAUTH_SCOPES
 logger = structlog.get_logger(__name__)
 
 oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/auth/login",
+    # Relative, so Swagger UI resolves it against the server URL (ROOT_PATH).
+    tokenUrl="auth/login",
     scopes=OAUTH_SCOPES,
     auto_error=False,
 )
@@ -62,7 +63,7 @@ async def validate_token(
         payload = jwt.decode(
             token,
             settings.secret_key.get_secret_value(),
-            algorithms=[settings.algorithm.get_secret_value()],
+            algorithms=[settings.algorithm],
             options={"require": ["exp", "sub", "uid"]},
         )
 

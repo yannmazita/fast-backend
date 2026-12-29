@@ -1,7 +1,7 @@
 # src/main.py
-import structlog
 from contextlib import asynccontextmanager
 
+import structlog
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.common.database import sessionmanager
 from src.common.logging import configure_logging
+from src.common.origin_auth import OriginAuthMiddleware
 from src.common.utils.settings import settings
 from src.core.exceptions import (
     AppException,
@@ -18,6 +19,7 @@ from src.core.exceptions import (
     InvalidCredentials,
     PermissionDenied,
     ResourceNotFound,
+    TooManyRequests,
     UserBannedError,
     UserDisabledError,
 )
@@ -29,10 +31,16 @@ logger = structlog.get_logger(__name__)
 
 
 # --- Exception Handlers ---
-async def app_exception_handler(request: Request, exc: AppException):
+async def app_exception_handler(request: Request, exc: Exception):
     """
     Handles application-specific exceptions, returning a standardized JSON response.
     """
+
+    # exc type has to be wide because of typing limitations, checking for
+    # AppException is done here
+    if not isinstance(exc, AppException):
+        raise exc
+
     error_code = None
     if isinstance(exc, InvalidCredentials):
         error_code = "INVALID_CREDENTIALS"
@@ -48,6 +56,8 @@ async def app_exception_handler(request: Request, exc: AppException):
         error_code = "DUPLICATE_RESOURCE"
     elif isinstance(exc, BadRequestError):
         error_code = "BAD_REQUEST"
+    elif isinstance(exc, TooManyRequests):
+        error_code = "TOO_MANY_REQUESTS"
 
     content = {"detail": exc.detail}
     if error_code:
@@ -66,10 +76,13 @@ async def http_exception_handler(request: Request, exc: Exception):
     """
     logger.error(
         "An unhandled exception occurred",
-        exc_info=True,
+        exc_info=exc,
         method=request.method,
-        url=str(request.url),
-        headers=dict(request.headers),
+        # Never log all headers or the full URL: this handler runs outside
+        # OriginAuthMiddleware, so the headers still contain x-origin-auth
+        # besides tokens and cookies, and the query can hold OAuth codes.
+        path=request.url.path,
+        user_agent=request.headers.get("user-agent"),
     )
 
     # Default status code and detail
@@ -92,34 +105,28 @@ async def http_exception_handler(request: Request, exc: Exception):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Configure logging
     configure_logging(settings.fastapi_log_level.upper())
-
-    # Initialize the database session manager
-    sessionmanager.__init__(
-        settings.async_postgres_base_url.unicode_string(),
-        {"echo": settings.postgres_echo},
-    )
     logger.info("Application startup...")
+
     try:
         logger.info("Attempting to create/verify superuser...")
         await create_superuser()
         logger.info("Superuser creation/verification step completed.")
-    except Exception as e:
-        logger.exception("Critical error during application startup.", exc_info=True)
-    yield
-    logger.info("Application shutdown...")
-    if sessionmanager._engine is not None:
-        logger.info("Closing database connection pool.")
+        yield
+    except Exception:
+        logger.exception("Critical error in the application lifespan.")
+        raise
+    finally:
+        logger.info("Application shutdown...")
         await sessionmanager.close()
         logger.info("Database connection pool closed.")
-    logger.info("Application shutdown complete.")
 
 
 api = FastAPI(
-    title="fast-backend",
+    title=settings.product_name,
     version="0.1.0",
     lifespan=lifespan,
+    root_path=settings.root_path,
 )
 
 api.add_middleware(
@@ -129,6 +136,20 @@ api.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Added last so it runs first: every request, including CORS preflights, must
+# carry a valid x-origin-auth header before anything else handles it. Settings
+# allow a missing secret in development only.
+if settings.origin_auth is not None:
+    api.add_middleware(
+        OriginAuthMiddleware,
+        secret=settings.origin_auth.get_secret_value(),
+        trusted_hops=settings.forwarded_trusted_hops,
+        previous_secret=(
+            settings.origin_auth_previous.get_secret_value()
+            if settings.origin_auth_previous
+            else None
+        ),
+    )
 
 # Register Exception Handlers
 api.add_exception_handler(Exception, http_exception_handler)
@@ -146,6 +167,9 @@ def start_server():
         port=int(settings.port),
         log_config=None,
         reload=settings.uvicorn_log_level == "debug",
+        # X-Forwarded-* are applied by OriginAuthMiddleware, only after the
+        # origin secret has been verified, and ignored without a secret.
+        proxy_headers=False,
     )
 
 

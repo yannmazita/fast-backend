@@ -75,7 +75,7 @@ class AuthService:
         encoded_jwt = jwt.encode(
             to_encode,
             settings.secret_key.get_secret_value(),
-            algorithm=settings.algorithm.get_secret_value(),
+            algorithm=settings.algorithm,
         )
         return encoded_jwt
 
@@ -104,7 +104,7 @@ class AuthService:
             payload = jwt.decode(
                 token,
                 settings.secret_key.get_secret_value(),
-                algorithms=[settings.algorithm.get_secret_value()],
+                algorithms=[settings.algorithm],
             )
 
             if payload.get("purpose") != purpose:
@@ -611,7 +611,7 @@ class AuthService:
         encoded_jwt = jwt.encode(
             to_encode,
             settings.secret_key.get_secret_value(),
-            algorithm=settings.algorithm.get_secret_value(),
+            algorithm=settings.algorithm,
         )
         return encoded_jwt, expire
 

@@ -47,8 +47,8 @@ COPY --from=builder /app/.venv ./.venv
 # Copy application source
 COPY --from=builder /app .
 
-# Make startup script executable
-RUN chmod +x ./scripts/startup.sh
+# Make the startup and migration scripts executable
+RUN chmod +x ./scripts/startup.sh ./scripts/migrate.sh
 
 # Activate virtualenv
 ENV PATH="/app/.venv/bin:$PATH"

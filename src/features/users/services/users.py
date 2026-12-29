@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.common.utils.settings import settings
 from src.core.exceptions import InvalidCredentials, UserDisabledError, BadRequestError
 from src.features.auth.schemas import OAuthAccountRead
 from src.features.auth.utils.password import get_password_hash, verify_password
@@ -22,7 +23,6 @@ from src.features.users.utils.export_schemas import UserDataExport
 
 logger = structlog.get_logger(__name__)
 
-USER_SELF_DISABLE_PERIOD_DAYS = 30
 MAX_RECORDS_FOR_EXPORT = 1000
 
 
@@ -173,7 +173,7 @@ class UserService:
         if user.disabled_at:
             logger.debug(f"User ID: {user.id} has disabled_at set: {user.disabled_at}")
             grace_period_end = user.disabled_at + timedelta(
-                days=USER_SELF_DISABLE_PERIOD_DAYS
+                days=settings.disabled_account_cleanup_days
             )
             if datetime.now(timezone.utc) > grace_period_end:
                 logger.warning(

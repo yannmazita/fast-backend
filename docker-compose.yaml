@@ -25,7 +25,6 @@ services:
 
 volumes:
   pgdata-dev:
-  pgdata-prod:
 
 networks:
   dev:

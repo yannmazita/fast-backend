@@ -3,6 +3,18 @@ import logging
 import sys
 
 import structlog
+from structlog.typing import WrappedLogger
+
+
+def _disable_stdlib_traceback(
+    logger: WrappedLogger, method_name: str, rendered: str
+) -> tuple[tuple[str], dict[str, bool]]:
+    """Passes the rendered entry on without letting stdlib add a traceback.
+
+    ``logging.Logger.exception`` defaults to ``exc_info=True`` and would print
+    the traceback again as raw lines after the JSON entry.
+    """
+    return (rendered,), {"exc_info": False}
 
 
 def configure_logging(log_level: str = "INFO"):
@@ -28,7 +40,12 @@ def configure_logging(log_level: str = "INFO"):
             structlog.processors.StackInfoRenderer(),
             structlog.dev.set_exc_info,
             structlog.processors.TimeStamper(fmt="iso"),
+            # Renders the traceback as text in the "exception" field, which
+            # Cloud Error Reporting recognizes. Not dict_tracebacks: it also
+            # logs local variables, which can hold passwords and tokens.
+            structlog.processors.format_exc_info,
             structlog.processors.JSONRenderer(),
+            _disable_stdlib_traceback,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,

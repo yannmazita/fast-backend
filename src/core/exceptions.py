@@ -59,6 +59,13 @@ class BadRequestError(AppException):
     detail = "Bad request."
 
 
+class TooManyRequests(AppException):
+    """Raised when a caller has used up a limit and may try again later."""
+
+    status_code = 429
+    detail = "Too many requests. Please try again later."
+
+
 class UserDisabledError(AppException):
     """Raised when a user account is disabled and access is attempted.
 
