@@ -124,7 +124,7 @@ async def lifespan(app: FastAPI):
 
 api = FastAPI(
     title=settings.product_name,
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
     root_path=settings.root_path,
 )
