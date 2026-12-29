@@ -101,9 +101,16 @@ async def update_own_profile(
     user_service: Annotated[UserService, Depends()],
 ):
     """
-    Updates the profile information (username, email...) for the currently authenticated user.
-    Password updates disabled to avoid converting oauth accounts to internal accounts.
+    Updates the username and email of the currently authenticated user.
+
+    Roles and administrative active status cannot be changed through this
+    endpoint. Password updates are disabled to avoid converting OAuth accounts
+    to internal accounts.
     """
+    if user_update_data.model_fields_set - {"username", "email"}:
+        raise PermissionDenied(
+            detail="Only username and email may be changed through this endpoint."
+        )
     return await _update_user(session, user_service, current_user, user_update_data)
 
 

@@ -63,7 +63,19 @@ async def validate_token(
             token,
             settings.secret_key.get_secret_value(),
             algorithms=[settings.algorithm.get_secret_value()],
+            options={"require": ["exp", "sub", "uid"]},
         )
+
+        # Refresh, guest and pending-registration tokens must never work as
+        # access tokens. Access tokens issued before this check have no purpose
+        # and are accepted until they expire.
+        if payload.get("purpose") not in (None, "access"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token purpose.",
+                headers={"WWW-Authenticate": authenticate_value},
+            )
+
         username: str | None = payload.get("sub")
         user_id_str: str | None = payload.get("uid")
 

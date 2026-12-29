@@ -605,6 +605,7 @@ class AuthService:
         )
 
         to_encode = token_payload.model_dump(mode="json")
+        to_encode["purpose"] = "access"
         to_encode["exp"] = int(expire.timestamp())
 
         encoded_jwt = jwt.encode(

@@ -1,7 +1,7 @@
 [project]
 name = "fast-backend"
 version = "0.1.0"
-description = "Add your description here"
+description = "Boilerplate for a production-grade FastAPI backend"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
@@ -26,3 +26,8 @@ dev = [
     "pytest-mock>=3.15.1",
     "ruff>=0.15.16",
 ]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
