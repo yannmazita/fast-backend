@@ -194,6 +194,8 @@ A migration script is source code. The commit that changes a model must also con
 Contributions are welcome! Known problems and open tasks are
 [GitHub issues](https://github.com/yannmazita/fast-backend/issues); some are marked
 `good first issue`. `AGENTS.md` describes the layout, the checks and the constraints.
+If you use AI tools, read
+[AI-assisted contributions](AGENTS.md#ai-assisted-contributions) first.
 
 Please do not describe a security problem in a public issue. Contact the maintainer
 privately instead.
