@@ -33,3 +33,7 @@ dev = [
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff.format]
+# Applied migrations are not edited.
+exclude = ["alembic/versions/2025_08_03_2130-2b99d73fdfc0_first_generation.py"]

@@ -10,4 +10,6 @@ def get_error_redirect_response(error_message: str) -> RedirectResponse:
     """Creates a redirect response to the frontend error page."""
     error_redirect_url_base = str(settings.frontend_error_redirect_uri)
     encoded_error_message = quote_plus(error_message)
-    return RedirectResponse(url=f"{error_redirect_url_base}?error={encoded_error_message}")
+    return RedirectResponse(
+        url=f"{error_redirect_url_base}?error={encoded_error_message}"
+    )

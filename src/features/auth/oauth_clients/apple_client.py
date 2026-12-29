@@ -1,9 +1,7 @@
 # src/features/auth/oauth_clients/apple_client
 import structlog
-import httpx
 import asyncio
 from authlib.integrations.httpx_client import AsyncOAuth2Client
-from authlib.oauth2.rfc6749.errors import OAuth2Error
 from authlib.oidc.core import UserInfo
 from joserfc.jwk import ECKey
 

@@ -4,12 +4,11 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.exc import MultipleResultsFound, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.common.repository import DatabaseRepository
-from src.core.exceptions import AppException, ResourceNotFound
+from src.core.exceptions import ResourceNotFound
 from src.features.auth.models import OAuthAccount, RefreshToken
 from src.features.auth.schemas import OAuthAccountCreate
 
