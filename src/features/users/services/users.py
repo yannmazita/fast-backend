@@ -9,21 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.common.utils.settings import settings
 from src.core.exceptions import InvalidCredentials, UserDisabledError, BadRequestError
-from src.features.auth.schemas import OAuthAccountRead
 from src.features.auth.utils.password import get_password_hash, verify_password
 from src.features.users.models import User, Ban
 from src.features.users.repository import UserRepository, BanRepository
 from src.features.users.schemas import (
     BanCreate,
-    BanRead,
     UserCreate,
-    UserRead,
 )
-from src.features.users.utils.export_schemas import UserDataExport
 
 logger = structlog.get_logger(__name__)
-
-MAX_RECORDS_FOR_EXPORT = 1000
 
 
 class UserService:
@@ -256,70 +250,3 @@ class UserService:
             session, user_id, offset, limit
         )
         return bans, total_count
-
-    async def _export_profile_data(self, session: AsyncSession, user: User) -> UserRead:
-        """Exports the user's profile data."""
-
-        return UserRead(
-            id=user.id,  # type: ignore
-            username=user.username,
-            email=user.email,
-            roles=user.roles,
-            is_active=user.is_active,
-            is_guest=user.is_guest,
-            disabled_at=user.disabled_at,
-            created_at=user.created_at,
-            updated_at=user.updated_at,
-        )
-
-    def _export_oauth_accounts(self, user: User) -> list[OAuthAccountRead]:
-        """Exports the user's OAuth accounts."""
-        oauth_accounts_data = [
-            OAuthAccountRead.model_validate(oa) for oa in user.oauth_accounts
-        ]
-        logger.debug(
-            f"Fetched {len(oauth_accounts_data)} OAuth accounts for user {user.id}"
-        )
-        return oauth_accounts_data
-
-    async def _export_ban_history(
-        self, session: AsyncSession, user_id: UUID
-    ) -> list[BanRead]:
-        """Exports the user's ban history."""
-        raw_bans, total_bans = await self.ban_repository.get_ban_history_by_user_id(
-            session, user_id, offset=0, limit=MAX_RECORDS_FOR_EXPORT
-        )
-        if total_bans > MAX_RECORDS_FOR_EXPORT:
-            logger.warning(
-                f"User {user_id} has {total_bans} bans, but only {MAX_RECORDS_FOR_EXPORT} were fetched for export. Consider implementing full pagination."
-            )
-        ban_history_data = [BanRead.model_validate(b) for b in raw_bans]
-        logger.debug(f"Fetched {len(ban_history_data)} ban records for user {user_id}")
-        return ban_history_data
-
-    async def export_user_data(
-        self, session: AsyncSession, user: User
-    ) -> UserDataExport:
-        """
-        Aggregates all personal data for the given user for GDPR export.
-        """
-        logger.info(f"Starting data export for user ID: {user.id}")
-
-        # 1. Profile Data
-        user_data = await self._export_profile_data(session, user)
-
-        # 2. OAuth Accounts
-        oauth_accounts_data = self._export_oauth_accounts(user)
-
-        # 3. Ban History
-        ban_history_data = await self._export_ban_history(session, user.id)
-
-        # 4. Assemble UserDataExport
-        user_data_export_obj = UserDataExport(
-            profile=user_data,
-            oauth_accounts=oauth_accounts_data,
-            ban_history=ban_history_data,
-        )
-
-        logger.info(f"Data export prepared successfully for user ID: {user.id}")
-        return user_data_export_obj

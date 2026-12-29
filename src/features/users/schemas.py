@@ -34,7 +34,7 @@ class UserCreate(UserBase):
     confirm_password: str | None = None
     is_guest: bool = False
     ip_address: str | None = None
-    roles: str
+    roles: str = DEFAULT_USER_ROLE
 
     @model_validator(mode="after")
     def validate_passwords_on_create(self) -> "UserCreate":

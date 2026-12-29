@@ -111,6 +111,8 @@ class Settings(BaseSettings):
     algorithm: str
 
     # Users
+    # Shown to users whose account is blocked.
+    support_email: EmailStr | None = None
     # Guest accounts one network may create within 24 hours.
     max_guests_per_network: int = Field(default=50, ge=1)
     # Days without a login or session renewal before a guest is deleted. At
