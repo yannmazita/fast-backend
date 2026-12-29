@@ -11,6 +11,11 @@ version can contain breaking changes.
   accepted `roles` and `is_active`. It now accepts only `username` and `email`. All
   projects based on an earlier version are affected: apply this fix, and check which
   accounts have elevated roles.
+- **Users could take over a later Google or Apple login.** Users can enter any email
+  address, and the first login with that address opened their account. Logins are now
+  linked only by addresses that Google or Apple verified. An existing account may
+  already be shared this way: look for users with several `oauth_accounts` whose
+  `provider_email` differ, and for users with a password and an OAuth account.
 - Only access tokens are accepted as access tokens.
 - A login checks the password before the account status, so a wrong password no longer
   reveals that an account is blocked, or enables a disabled one.
@@ -31,6 +36,9 @@ version can contain breaking changes.
 5. In your own code, replace `GCSClient.validate_uploaded_image` with
    `promoted_image`, `UserRepository.get_guest_by_ip` with the guest cookie, and
    `UserService.export_user_data` with `OwnDataService.export`.
+
+A Google or Apple login no longer opens an account that has only a password and the
+same email address, such as the administrator's.
 
 Existing guests get a new account at their next guest login, because accounts are no
 longer found by IP address.

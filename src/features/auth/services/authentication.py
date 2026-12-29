@@ -296,11 +296,14 @@ class AuthService:
 
         if provider_email:
             try:
-                user_to_link = await self.user_repository.get_by_attribute(
-                    session, provider_email, "email"
+                # Only an address that another provider verified for that user.
+                user_to_link = (
+                    await self.oauth_account_repository.get_user_by_provider_email(
+                        session, provider_email
+                    )
                 )
                 logger.debug(
-                    f"User found by email '{provider_email}' (ID: {user_to_link.id}). Linking OAuth account."
+                    f"User found by verified email (ID: {user_to_link.id}). Linking OAuth account."
                 )
                 # Link existing user to this new OAuth account
                 oauth_create_data = OAuthAccountCreate(
@@ -324,7 +327,7 @@ class AuthService:
                 return user_to_link
             except ResourceNotFound:
                 logger.debug(
-                    f"No existing user found with email '{provider_email}'. New user registration required."
+                    "No single user found for the verified email. New user registration required."
                 )
                 # Proceed to signal that username input is required
 
@@ -334,6 +337,13 @@ class AuthService:
             f"New user registration required for {provider_name} ID {provider_user_id}."
         )
         return None  # Signal that username is required
+
+    async def _is_email_taken(self, session: AsyncSession, email: str) -> bool:
+        try:
+            await self.user_repository.get_by_attribute(session, email, "email")
+        except ResourceNotFound:
+            return False
+        return True
 
     async def register_oauth_user(
         self,
@@ -346,10 +356,17 @@ class AuthService:
         """
         pending_data = self._validate_oauth_pending_registration_token(pending_token)
 
+        # Another user may have entered this address without owning it. The new
+        # user then starts without an address, instead of failing to register.
+        email = pending_data.provider_email
+        if email and await self._is_email_taken(session, email):
+            logger.warning("Verified email address belongs to another account")
+            email = None
+
         # Create the user
         user_create_data = UserCreate(
             username=username,
-            email=pending_data.provider_email,
+            email=email,
             roles=DEFAULT_USER_ROLE,
             is_guest=False,
         )
@@ -393,6 +410,17 @@ class AuthService:
         provider_email: str | None,
         provider_display_name: str | None = None,
     ) -> OAuthAuthenticationResult:
+        """Logs in the user of an OAuth account, or starts their registration.
+
+        Args:
+            session: The database session.
+            provider_name: "google" or "apple".
+            provider_user_id: The user's ID at the provider.
+            provider_email: The user's address, only if the provider verified it
+                (see `get_verified_email`). It can link the login to an existing
+                account.
+            provider_display_name: The user's name at the provider.
+        """
         logger.debug(
             f"Authenticating via OAuth: Provider='{provider_name}', ProviderUserID='{provider_user_id}', Email='{provider_email}'"
         )

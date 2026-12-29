@@ -176,7 +176,7 @@ Guests do not have the scope.
                  ▼
   [Callback Handshake: exchange code for profile]
                  │
-                 ├─► User exists (or email matches) ──► [Authenticate immediately]
+                 ├─► User exists (or verified email) ─► [Authenticate immediately]
                  │                                      (Issue standard JWT cookies)
                  │
                  └─► New registration required ────────► [Issue ephemeral JWT]
@@ -194,7 +194,17 @@ Guests do not have the scope.
 1.  **Initiation:** The client hits `/oauth/google/login` specifying a callback `redirect_uri`. The backend generates a secure, randomized `state` string to prevent **Cross-Site Request Forgery (CSRF)**, registers it with the client redirect, and redirects to Google.
 2.  **Callback Processing:** Google redirects the user back to `/oauth/google/callback`. The backend exchanges the one-time authorization code for an ID token and retrieves the user's profile info (email and external sub ID).
 3.  **Check and Authenticate:**
-    *   If an `OAuthAccount` record matching the provider user ID already exists, or if a user matches the retrieved email address, the user is authenticated immediately. Active session cookies are set, and the client receives a `USER_AUTHENTICATED` payload.
+    *   If an `OAuthAccount` record matching the provider user ID already exists, or if exactly one user has logged in through another provider with the same **verified** email address, the user is authenticated immediately. Active session cookies are set, and the client receives a `USER_AUTHENTICATED` payload.
 4.  **Pending Registration Sandbox:**
     *   If the user is new, the backend initiates a secure registration sandbox. Instead of writing incomplete user profiles with placeholder usernames, the backend issues an ephemeral **Pending Registration Token** (`OAuthPendingRegistrationData`). This token contains the verified provider details and has a short expiration window (e.g. 10 minutes).
 5.  **Completion:** The client presents this ephemeral token and their desired custom username to `/oauth/complete-registration`. The backend decrypts the token, verifies its signature, asserts that the username is unique and meets character restrictions, creates the final `User` and `OAuthAccount` records, and completes authentication.
+
+### Email addresses
+`users.email` is not proof of anything: users can enter any address with
+`PATCH /users/me`. Logins are therefore linked only by `oauth_accounts.provider_email`,
+which contains nothing but addresses that Google or Apple reported as verified. An
+address without that statement is ignored.
+
+If somebody entered an address that belongs to a new user, the new user can still
+register and starts without an address. An account with a password, such as the
+administrator's, is not linked by its address either.

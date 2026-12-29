@@ -24,7 +24,10 @@ from src.features.auth.schemas import (
     Token,
 )
 from src.features.auth.utils.cookie import set_refresh_token_cookie
-from src.features.auth.utils.oauth import get_error_redirect_response
+from src.features.auth.utils.oauth import (
+    get_error_redirect_response,
+    get_verified_email,
+)
 
 logger = structlog.getLogger(__name__)
 
@@ -151,7 +154,7 @@ async def oauth_google_callback(
         )
 
         provider_user_id = user_info["sub"]
-        provider_email = user_info.get("email")
+        provider_email = get_verified_email(user_info)
         provider_display_name = user_info.get("name")
 
         oauth_auth_result = await auth_service.authenticate_via_oauth(
@@ -306,7 +309,7 @@ async def oauth_apple_callback(
         )
 
         provider_user_id = user_info_claims["sub"]
-        provider_email = user_info_claims.get("email")
+        provider_email = get_verified_email(user_info_claims)
         provider_display_name: str | None = None
         if user:  # Apple provides name in a separate 'user' form field on first auth
             try:
