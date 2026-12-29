@@ -189,3 +189,11 @@ Don't forget to import new models in ./alembic/env.py dedicated section.
 
 A migration script is source code. The commit that changes a model must also contain the migration script generated for that change. They are a single, atomic unit of work.
 
+## Contributing
+
+Contributions are welcome! Known problems and open tasks are
+[GitHub issues](https://github.com/yannmazita/fast-backend/issues); some are marked
+`good first issue`. `AGENTS.md` describes the layout, the checks and the constraints.
+
+Please do not describe a security problem in a public issue. Contact the maintainer
+privately instead.

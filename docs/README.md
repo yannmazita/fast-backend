@@ -55,6 +55,6 @@ Make sure you have [uv](https://github.com/astral-sh/uv) (fast Python package ma
     uv run python -m src.main
     ```
 
-Known issues are in [backlog.md](backlog.md), and changes per version in the [changelog](../CHANGELOG.md).
+Known problems and open tasks are [GitHub issues](https://github.com/yannmazita/fast-backend/issues). Changes per version are in the [changelog](../CHANGELOG.md).
 
 For detailed specifications, proceed to the respective documentation files listed in the **Documentation Map** above.

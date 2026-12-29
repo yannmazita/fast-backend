@@ -1,8 +1,10 @@
 # fast-backend
 
 Boilerplate for a FastAPI backend: accounts, authentication and uploads, without
-product features. Products start from it. The repository is
-public: keep names, addresses and infrastructure details of products out of it.
+product features.
+
+These instructions are for AI coding agents and the people using them. Human
+contributors may find them useful too.
 
 ## Layout
 
@@ -10,12 +12,31 @@ public: keep names, addresses and infrastructure details of products out of it.
   auth, settings, storage). `src/features/<name>`: vertical slices.
 - `alembic/`: migrations. New models must be imported in `alembic/env.py`.
 - `scripts/`: `startup.sh` starts the API, `migrate.sh` applies the migrations.
-- `docs/`: architecture, API, database, security. `docs/backlog.md`: known issues
-  with evidence. Add what you find but do not fix; move entries to Done with the
-  commit when resolved.
+- `docs/`: architecture, API, database, security.
 - `CHANGELOG.md`: changes per version, with upgrade steps.
 
 Python 3.14, managed with `uv`. Setup is in `README.md`.
+
+## Working rules
+
+- Make the smallest change that does the job, and leave unrelated code alone.
+- Find the cause of a problem before fixing it.
+- Add a test that fails without the fix when you fix a bug. Do not loosen existing
+  tests to make them pass.
+- Run the commands under Verification before calling a change done, and say which
+  ones you did not run.
+- Update the documentation that a change makes wrong, and `CHANGELOG.md` when users
+  of the boilerplate will notice the change.
+- Work on a branch, with small commits that each do one thing.
+- Known problems and open tasks are GitHub issues, not a file. Propose an issue for
+  what you find but do not fix: area, date found, problem with its evidence,
+  suggested fix, and when it is done.
+- Never describe an unfixed security problem in an issue, pull request, commit or
+  document: they are public. Tell the maintainer privately.
+- Projects are built on this repository. Keep their names, addresses and
+  infrastructure details out of it.
+- Agents: ask the person you work for before pushing, or before opening or
+  commenting on issues and pull requests.
 
 ## Verification
 
