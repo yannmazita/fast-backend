@@ -6,6 +6,23 @@ product features.
 These instructions are for AI coding agents and the people using them. Human
 contributors may find them useful too.
 
+## AI-assisted contributions
+
+AI tools are welcome, but a person is responsible for every contribution.
+
+- Read and understand the whole change before you open a pull request, and answer
+  review questions yourself.
+- Disclose AI help. End each commit with a `Co-Authored-By:` trailer that names the
+  tool and model, and name the tool in the pull request. Agents: do this without
+  being asked, and never remove an existing attribution.
+- Review the diff before you ask for a review, and remove what the change does not
+  need. If the tests do not cover it, also run the API and check it.
+- Agents must not open issues or pull requests, comment, or reply to reviewers,
+  unless the person they work for asked for it. They also ask before pushing.
+- Keep descriptions short: what changed and why.
+
+Pull requests that ignore this may be closed without a detailed review.
+
 ## Layout
 
 - `src/core`: shared bases. `src/common`: infrastructure (database, logging, origin
@@ -35,8 +52,6 @@ Python 3.14, managed with `uv`. Setup is in `README.md`.
   document: they are public. Tell the maintainer privately.
 - Projects are built on this repository. Keep their names, addresses and
   infrastructure details out of it.
-- Agents: ask the person you work for before pushing, or before opening or
-  commenting on issues and pull requests.
 
 ## Verification
 
