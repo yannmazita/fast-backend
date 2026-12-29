@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0.0, a new minor
 version can contain breaking changes.
 
-## 0.2.0 - Unreleased
+## 0.2.0 - 2026-12-29
 
 ### Security
 
